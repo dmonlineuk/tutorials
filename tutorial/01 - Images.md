@@ -1,9 +1,9 @@
 # Images
 
 Do you know what image your project needs? For this series of tutorials, we are 
-building an API using python. Therefore, we could pick any linux image we want 
-install our dependencies andw we're off to the races! But, what choices are there? 
-What dependencies come pre-installed on which?
+building an API using python. Therefore, we could pick any linux image we want, 
+install our dependencies and we're off to the races! But, what choices are there? 
+What dependencies come pre-installed on which image?
 
 The range of base images include the following:
 
@@ -163,12 +163,13 @@ breaking anything. You'll recognise the `name:tag` convention. Notice that if we
 hadn't pulled the image in advance, the run command would trigger a pull for us.
 
 The last bit is us telling the container what to do. Our container has nothing 
-inside it to run, no commands, so we instruct it to start a shell with `/usr/bin/sh`.
-We can pass a command to the shell, using `-c` and our command ia `sleep 300`. If you
-are familiar with shell commmands, you will recognise that this will cause the
-shell to wait for 5 minutes. Remember the `-d`? If we excluded this, our shell would
-also freeze while it waited for the container to stop, for the full 5 minutes. Since
-we want to interact with the container while it is running, we can use `-d`
+inside it to run, no scripts at least, so we instruct it to start a shell with 
+`/usr/bin/sh`. We can pass a command to the shell, using `-c` and our command is
+`sleep 300`. If you are familiar with shell commmands, you will recognise that this 
+will cause the shell to wait for 5 minutes. Remember the `-d`? If we excluded this, 
+our shell would also freeze while it waited for the container to stop, for the full 
+5 minutes. Since we want to interact with the container while it is running, we can 
+use `-d`.
 
 ## Interacting with the container
 
@@ -192,11 +193,11 @@ podman stop TestRun
 podman run -it --rm --name TestRun python:3.15-slim-trixie
 ```
 
-Firstly, we stop the running container. Then we rerun but we've tweaked the options.
+Firstly, we stop the running container. Then we rerun, but we've tweaked the options.
 `-d` is removed, we don't want the terminal to detach. `-it` is added - these are two
 options that tell podman to immediately attach our terminal to the container
-interactively. But, if we did this without telling the container to do anything? Notice
-We have removed the `/usr/bin/sh -c 'sleep 300'` - what do you think will happen?
+interactively. But, what if we did this without telling the container to do anything? 
+Notice We have removed the `/usr/bin/sh -c 'sleep 300'` - what do you think will happen?
 
 After running the commands, you will find yourself dropped into the python interpreter.
 This is by design. When we inspected the image, we received a lot of json - one section

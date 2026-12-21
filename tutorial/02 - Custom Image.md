@@ -184,16 +184,43 @@ localhost/hello_podman           0.1.0               82fa99161e58  32 minutes ag
 
 That's good, so tagging `latest` as well as the semantic version works, but still no change 
 to the image size. Oh well, but at least we get to see version, tagging and building 
-iterations. It must be acknowledged that different outcomes may be experienced by different
-users at different times, so this at least still establishes a best-practice approach: Try 
-to minimize image size using the commands in the Containerfile where possible.
+iterations. Is there anything else we can do?
 
-Wait! Do our new images actually contain tools that are useful? Let's check this out now:
+Let's try one more optimisation to our Containerfile:
+
+```Containerfile
+FROM python:3.15-slim-trixie
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+The reason is that Docker/Podman image builds produce filesystem layers. Combining these 
+commands into one RUN instruction means the package installation and removal of the package 
+lists happen in the same layer. Otherwise, deleting files in a subsequent layer doesn't 
+necessarily remove their contribution to the overall image size. Has this worked?
+
+```bash
+podman build -t hello_podman:0.1.3 -t hello_podman:latest .
+podman image list
+```
+
+```text
+REPOSITORY                       TAG                 IMAGE ID      CREATED            SIZE
+localhost/hello_podman           0.1.3               7b505344cab2  7 seconds ago      130 MB
+localhost/hello_podman           latest              7b505344cab2  7 seconds ago      130 MB
+localhost/hello_podman           0.1.2               4f2b5a873b49  58 minutes ago     152 MB
+localhost/hello_podman           0.1.1               fb56e01ae25c  About an hour ago  152 MB
+```
+
+Yes! We finally have a reduced image size, saving us 22 MB of image space. Wait! Do our 
+new images actually contain tools that are useful? Let's check this out now:
 
 ```bash
 podman stop TestRun
 podman ps # To confirm removal of TestRun
-podman run -d --rm --name HelloPodman hello_podman:0.1.2 '/bin/sh' -c 'sleep 86400'
+podman run -d --rm --name HelloPodman hello_podman:0.1.3 '/bin/sh' -c 'sleep 86400'
 podman exec -it HelloPodman /usr/bin/bash
 ```
 
