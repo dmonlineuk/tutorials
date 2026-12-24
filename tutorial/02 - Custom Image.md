@@ -29,26 +29,20 @@ Ah, so no. How do we get these installed? We're using Debian Trixie, this uses
 `apt-get`, and we are root, so...
 
 ```bash
-apt-get install procps
+apt-get update && apt-get install -y procps
 ```
 
-```text
-Reading package lists... Done
-Building dependency tree... Done
-Reading state information... Done
-E: Unable to locate package procps
-```
-
-Nope. This is down to setup, I am convinced that if I set up the apt-get repositories 
-correctly I could get this to work, but is this the correct way to approach this? Maybe 
-not. Later, we are going to deploy our application in such a way that would not give us 
-read-write access to the storage inside the container, plus it's also inconvenient to 
-install tools this way if we're using them repeatedly in different containers. So what's 
-the recommended process?
+Perfect! So, we are now able to use our tools: `ps` and `top`. But where do we have 
+this command executed? Of course we can attempt to run this inside the interactive 
+shell, but is this the correct way to approach this? Maybe not. Later, we are going 
+to deploy our application in such a way that would not give us read-write access to 
+the storage inside the container, plus it's also inconvenient to install tools this 
+way if we're using them repeatedly in different containers. So what's the recommended 
+process?
 
 ## Containerfile
 
-Take a look at this Containferfile:
+Take a look at this Containerfile:
 
 ```Containerfile
 FROM python:3.15-slim-trixie
@@ -214,19 +208,33 @@ localhost/hello_podman           0.1.2               4f2b5a873b49  58 minutes ag
 localhost/hello_podman           0.1.1               fb56e01ae25c  About an hour ago  152 MB
 ```
 
-Yes! We finally have a reduced image size, saving us 22 MB of image space. Wait! Do our 
-new images actually contain tools that are useful? Let's check this out now:
+Yes! We finally have a reduced image size, saving us 22 MB of image space. We can further confirm these filesystem layers with the following commands:
+
+```bash
+podman history hello_podman:0.1.2
+podman history hello_podman:0.1.3
+```
+
+These commands display the layers as they have been built, with the latest shown 
+first above the older layers. We can see clearly here that the solo 
+`RUN apt-get update` command creates a layer of size 21.7 MB, and the next layer 
+which contains the installed `procps` adds another 2 MB, which is not reduced by 
+the subsequent commands. For the composite command however, the `rm` command runs 
+in the same layer build, resulting in our overall added size of only 2 MB. 
+
+Please note: image sizes displayed by Podman are useful for comparing your builds 
+in the same environment, but shouldn't be treated as precise measurements of the 
+actual additional storage consumed. Shared layers and compression complicate that 
+calculation.
+
+But we haven't yet tested our images to see if the tools exist! Let's check this 
+out now:
 
 ```bash
 podman stop TestRun
 podman ps # To confirm removal of TestRun
 podman run -d --rm --name HelloPodman hello_podman:0.1.3 '/bin/sh' -c 'sleep 86400'
 podman exec -it HelloPodman /usr/bin/bash
-```
-
-```bash
-ps
-top
 ```
 
 ```text
@@ -254,12 +262,15 @@ of course a contrived example, and an advanced user may not need these specific 
 they are familiar with the contents of their image and the code it is running, but this 
 helps any new user to understand what is happening when they run a container. 
 
-Let's try testing and running some python code in the next tutorial
+Let's try testing and running some python code in the next tutorial.
 
 ## Conclusion
 
 One important principle: containers can contain the specific tools and dependencies
-required for the job they are designed for. Developers have tight control of these.
+required for the job they are designed for. Developers have tight control of these. 
+The tools added during this tutorial are a demonstration of this, but in reality, 
+these tools would be removed before deploying into production as these add unnecessary 
+bloat.
 
 ## Summary
 

@@ -32,14 +32,13 @@ candidate. It so happens this is also Debian based.
 
 ## Using an image - which runtime?
 
-Choosing a runtime is fairly straightforward. We are limited with the original 
-Docker engine, or the Podman runtime. Both use the same set of commands from the 
-terminal, so there is little to differentiate these. One notable distinction:
-Docker runs as root by default. This means the commands tend to require `sudo`
-to run. This is by design, but can be overcome by running things as a different
-user. On the other hand, Podman runs rootless. This means the commands run nicely
-as the current user, without needing `sudo`. This is by design, but again can be
-altered so only root can run the side-effecting commands.
+Choosing a runtime is fairly straightforward. We are limited to the original Docker 
+engine, or the Podman runtime. Both use almost the same set of commands from the 
+terminal, so there is little to differentiate these. Here are some main points:
+
+- Docker traditionally uses a daemon, commonly running with root privileges.
+- Podman is daemonless and supports rootless containers without requiring a privileged daemon.
+- Both support rootless configurations, although their approaches differ.
 
 We're using Podman. Search online for your specific command to install Podman,
 it is likley to be something like `sudo apt-get install podman` or
@@ -138,11 +137,23 @@ to address that same image. What does this mean? In the repository held at addre
 `docker.io` there are a large number of images, all with the same name `python`, and
 ultiple tags to use to differentiate between them, but that also can be amended to 
 address newer images. Imagine now that trixie has been replaced, and python 3.16 is
-out of alpha/beta. When we do something to make docker or podman to pull image
-`python:slim` we would end up with a different image. Our python code may fail, and
-our dependencies may have changed, causing our app to stop working. We then use 
-`python:3.15-slim-trixie` to ensure we always have the latest version of that 
-specific minor version of python, running on Debian Trixie.
+out of alpha/beta. If we do something that triggers docker or podman to pull image
+`python:slim` we would end up with a different image. Our python code may fail, and 
+our app would stop working. So how do we protect our project from this?
+
+One way is to use the image's digest instead of a tag. This guarantees the image we 
+pull is always the same, regardless of newer releases being available. We can do 
+this using 'digest pinning' as follows:
+
+```bash
+podman pull python@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20
+```
+
+Does this resolve our potential problem? Almost, but while we would be happy to not 
+have to deal with breaking changes, we also want bug fixes and security patches as 
+they are added. Therefore, we will use `python:3.15-slim-trixie` to try and ensure 
+we have the latest patches when they become available, without moving off python 
+3.15 or Debian Trixie.
 
 ## Run the image
 
@@ -249,8 +260,14 @@ root
 # exit
 ```
 
-We still retain the `--rm` so issuing `podman ps` after exiting the shell should reveal
-the container to be removed.
+We still retain the `--rm` so issuing `podman ps` after exiting the shell should 
+reveal the container to be removed.
+
+Note that CMD is not the only way to define what executes upon startup of the 
+container. It is worth recognising we can also define a value for ENTRYPOINT. If an 
+ENTRYPOINT is defined, this is not overridden by the method shown here. CMD and 
+ENTRYPOINT can both be defined - this will be covered in more detail later in this 
+series.
 
 Finally, let's think about a real-world situation that may require us to access the
 container: debugging. Let's imagine we have a container that has a propblem and we
@@ -260,7 +277,7 @@ extend the time just in case we are interrupted and can't come back within 5 min
 is maybe 24 hours enough?:
 
 ```bash
-podman run -d --rm --name TestRun python:3.5-slim-trixie '/usr/bin/sh' -c 'sleep 86400'
+podman run -d --rm --name TestRun python:3.15-slim-trixie '/usr/bin/sh' -c 'sleep 86400'
 ```
 
 So now we have the container running in the background, and we have simulated a crash.
