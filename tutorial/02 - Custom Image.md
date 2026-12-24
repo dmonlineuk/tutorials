@@ -232,7 +232,15 @@ out now:
 
 ```bash
 podman stop TestRun
-podman ps # To confirm removal of TestRun
+podman ps -a # To confirm removal of TestRun
+podman rm TestRun # If the container still exists
+```
+
+Using `podman ps -a` will display all containers, even any that have been stopped.
+Use this to ensure any containers that are doen with are not kept around. It is also
+required if you intend to replace an existing container with one having the same name.
+
+```bash
 podman run -d --rm --name HelloPodman hello_podman:0.1.3 '/bin/sh' -c 'sleep 86400'
 podman exec -it HelloPodman /usr/bin/bash
 ```
@@ -261,6 +269,8 @@ we're in a good place to debug any stalled processes inside our container. This 
 of course a contrived example, and an advanced user may not need these specific tools if 
 they are familiar with the contents of their image and the code it is running, but this 
 helps any new user to understand what is happening when they run a container. 
+
+
 
 Let's try testing and running some python code in the next tutorial.
 
