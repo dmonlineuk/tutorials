@@ -1,0 +1,12 @@
+FROM python:3.15-slim-trixie
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    procps \
+    vim \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+EXPOSE 8000
+
+CMD ["python", "hello_api.py"]
