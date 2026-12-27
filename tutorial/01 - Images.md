@@ -16,9 +16,12 @@ The range of base images include the following:
 |Distroless|Minimal runtime, little or no shell|Better for later production deployments|
 |Scratch|Empty filesystem|Specialised use, usually statically compiled applications|
 
-Off the bat, Distroless and Scratch are designed for advance use cases, but it is
-definitely worth knowing about them. If you have requirements where your workspace
-must be kept under strict control, these would be good starting places.
+Distroless and Scratch are more specialised choices. Distroless images minimise
+unnecessary software and often provide no shell, reducing the attack surface of
+production deployments. Scratch starts with an empty filesystem and is typically
+used for statically compiled applications. Both can be useful for keeping a
+deployment tightly controlled, but both can also make debugging more difficult
+because familiar tools and shells may be unavailable.
 
 Ubuntu would be a great choice if you want a familiar workspace that behaves the
 same as you have come to expect when using Ubuntu Server, or even a minimal Ubuntu
@@ -32,16 +35,17 @@ candidate. It so happens this is also Debian based.
 
 ## Using an image - which runtime?
 
-Choosing a runtime is fairly straightforward. We are limited to the original Docker 
-engine, or the Podman runtime. Both use almost the same set of commands from the 
-terminal, so there is little to differentiate these. Here are some main points:
+Choosing a container engine is fairly straightforward. Docker and Podman are container
+engines that use OCI-compatible runtimes to create and manage containers. They expose
+almost the same set of commands from the terminal, so there is little to differentiate
+them from a user's perspective. Here are some main points:
 
 - Docker traditionally uses a daemon, commonly running with root privileges.
 - Podman is daemonless and supports rootless containers without requiring a privileged daemon.
 - Both support rootless configurations, although their approaches differ.
 
 We're using Podman. Search online for your specific command to install Podman,
-it is likley to be something like `sudo apt-get install podman` or
+it is likely to be something like `sudo apt-get install podman` or
 `sudo pacman -S podman`.
 
 Note: You can check online for exact syntax differences, but the majority of
@@ -89,13 +93,17 @@ this is? Let's find out...
                "Env": [
                     "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                     "LANG=C.UTF-8",
-                    "PYTHON_VERSION=3.15.3",
-...
+                    "PYTHON_VERSION=3.15.3"
+               ]
+          }
+     }
+]
 ```
 
-The output is much longer than this snippet, but this would typically be the first
-lines of json that helps us identify the details of the image. We can see the OS is
-indeed a version of Debian named Trixie, and the python version 3.15.
+The output is much longer than this example, so many properties have been omitted.
+The excerpt shows the image tag and environment details we need to identify the
+image: Trixie is identified by `slim-trixie`, and Python 3.15.3 is identified by
+`PYTHON_VERSION`.
 
 ## Pin an image using highly specific tags
 
@@ -141,12 +149,14 @@ out of alpha/beta. If we do something that triggers docker or podman to pull ima
 `python:slim` we would end up with a different image. Our python code may fail, and 
 our app would stop working. So how do we protect our project from this?
 
-One way is to use the image's digest instead of a tag. This guarantees the image we 
-pull is always the same, regardless of newer releases being available. We can do 
-this using 'digest pinning' as follows:
+One way is to use the image's digest instead of a tag. This guarantees the image we
+pull is always the same, regardless of newer releases becoming available. The
+following is a real digest for the Python image repository, and we can use it with
+'digest pinning':
 
 ```bash
-podman pull python@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20
+podman pull \
+  python@sha256:82b100fe5a2c095d1a0fa420414f8a0aff2703543f886fa20938c1b75aceeb20
 ```
 
 Does this resolve our potential problem? Almost, but while we would be happy to not 
@@ -160,11 +170,14 @@ we have the latest patches when they become available, without moving off python
 Inspect the command:
 
 ```bash
-podman run -d --rm --name TestRun python:3.15-slim-trixie /usr/bin/sh -c 'sleep 300'
+podman run -d --rm \
+  --name TestRun \
+  python:3.15-slim-trixie \
+  /usr/bin/sh -c 'sleep 300'
 ```
 
 This command runs our image. `-d` tells the run to be detached from the terminal -
-wihtout this the terminal will freeze until the container stops. `--rm` tells podman
+without this the terminal will freeze until the container stops. `--rm` tells podman
 to remove the running container after completion. This doesn't delete the image,
 but it keeps the list of containers clean. We may not always want this - having a
 container with specific settings kept around to start and stop at will can have its
@@ -176,7 +189,7 @@ hadn't pulled the image in advance, the run command would trigger a pull for us.
 The last bit is us telling the container what to do. Our container has nothing 
 inside it to run, no scripts at least, so we instruct it to start a shell with 
 `/usr/bin/sh`. We can pass a command to the shell, using `-c` and our command is
-`sleep 300`. If you are familiar with shell commmands, you will recognise that this 
+`sleep 300`. If you are familiar with shell commands, you will recognise that this
 will cause the shell to wait for 5 minutes. Remember the `-d`? If we excluded this, 
 our shell would also freeze while it waited for the container to stop, for the full 
 5 minutes. Since we want to interact with the container while it is running, we can 
@@ -200,8 +213,11 @@ interact with our container and check what goes on inside?
 Look at these commands:
 
 ```shell
-podman stop TestRun 
-podman run -it --rm --name TestRun python:3.15-slim-trixie
+podman stop TestRun
+
+podman run -it --rm \
+  --name TestRun \
+  python:3.15-slim-trixie
 ```
 
 Firstly, we stop the running container. Then we rerun, but we've tweaked the options.
@@ -233,7 +249,10 @@ Note the "Cmd" key, and what it contains - it is the command for the python inte
 Let's override this behaviour and try this again:
 
 ```shell
-podman run -it --rm --name TestRun python:3.15-slim-trixie /usr/bin/sh
+podman run -it --rm \
+  --name TestRun \
+  python:3.15-slim-trixie \
+  /usr/bin/sh
 ```
 
 We're asking the container to run `/usr/bin/sh` instead of `python3`, but without the
@@ -260,6 +279,11 @@ root
 # exit
 ```
 
+The Debian point-release and package patch values are snapshots: they may differ
+for a later build of the same `python:3.15-slim-trixie` tag. For this lesson, the
+stable values are the Debian major version and Trixie codename. Exact values may
+change as Debian releases updates.
+
 We still retain the `--rm` so issuing `podman ps` after exiting the shell should 
 reveal the container to be removed.
 
@@ -270,20 +294,29 @@ ENTRYPOINT can both be defined - this will be covered in more detail later in th
 series.
 
 Finally, let's think about a real-world situation that may require us to access the
-container: debugging. Let's imagine we have a container that has a propblem and we
+container: debugging. Let's imagine we have a container that has a problem and we
 have no idea how to replicate the circumstances that triggers the issue. How might we
 do this? Take a look at the original command that sent our container to sleep. We'll
 extend the time just in case we are interrupted and can't come back within 5 minutes, 
 is maybe 24 hours enough?:
 
 ```bash
-podman run -d --rm --name TestRun python:3.15-slim-trixie '/usr/bin/sh' -c 'sleep 86400'
+podman run -d --rm \
+  --name TestRun \
+  python:3.15-slim-trixie \
+  /usr/bin/sh -c 'sleep 86400'
 ```
 
-So now we have the container running in the background, and we have simulated a crash.
-We know it's just sleeping really, but if this was running our API, and our GET method
-was hanging and timing out, would we be able to inspect inside the container? Did we get
-the port assignment correct? Is the network not set up?:
+So now we have the container running in the background. The `/usr/bin/sh -c 'sleep 86400'`
+command gives us a simple shell process that remains active, but it is not our API
+application. In this example, we are keeping the container alive so we can practise
+interacting with it.
+
+This is different from an application that has genuinely stopped. If the API process
+exits, the container may stop too, and `podman exec` cannot run a command in it until
+it is started again. If the API process is still running but a GET method is hanging,
+the container remains running and we can use `podman exec` to inspect processes,
+network configuration, ports, or logs while the problem is occurring.
 
 ```bash
 podman ps
@@ -294,7 +327,9 @@ can run a new version of the image of course, but that might mask exactly what i
 on inside _this_ container. Let's interact with an already running container:
 
 ```bash
-podman exec -it TestRun /usr/bin/sh
+podman exec -it \
+  TestRun \
+  /usr/bin/sh
 ```
 
 How does this work? Well, `exec` tells podman to run a specific command. We tell it
@@ -315,7 +350,7 @@ We have learned some stuff:
 - Collections of images have names
 - Images have tags
 - Multiple tags can point to a single image
-- Tags cam be reassigned to point to newer images
+- Tags can be reassigned to point to newer images
 - Tags can be highly specific, useful for repeated pulls
 
 - Containers can run either attached or detached to the current terminal
@@ -327,7 +362,8 @@ We have learned some stuff:
 
 - How many public image repositories can you find?
 - What specialised images can you find? Can you name a specific use case for these?
-- Which shell commands can we run inside a working container?
+- Which shell commands, operating-system utilities, and Podman commands can you
+  run from inside a working container?
 - Is `sh` the only shell?
 - Can you get a container to echo out "Hello World" from a `run` command or from an `exec` command?
 - If I didn't run using `--rm`, how would I remove a stopped container I don't want?

@@ -3,9 +3,11 @@
 How might I meaningfully work with a container? Do I have all the tools at my
 disposal that I might reasonably need to debug my app? What about dependencies?
 
-Customising an image is done using a Dockerfile or a Containerfile. These names are
-interchangeable so don't worry about which you use - podman and docker recognise
-both.
+Customising an image is done using a Dockerfile or a Containerfile. Podman commonly
+uses `Containerfile` first and Docker commonly uses `Dockerfile` first. Both engines
+can also use the other filename when it is specified explicitly with an option such
+as `-f`, so there is no need to rename the file unless your chosen engine requires
+an explicit filename.
 
 ## We have python, bash, but not ps or top?
 
@@ -29,22 +31,23 @@ Ah, so no. How do we get these installed? We're using Debian Trixie, this uses
 `apt-get`, and we are root, so...
 
 ```bash
-apt-get update && apt-get install -y procps
+apt-get update \
+  && apt-get install -y procps
 ```
 
-Perfect! So, we are now able to use our tools: `ps` and `top`. But where do we have 
-this command executed? Of course we can attempt to run this inside the interactive 
-shell, but is this the correct way to approach this? Maybe not. Later, we are going 
-to deploy our application in such a way that would not give us read-write access to 
-the storage inside the container, plus it's also inconvenient to install tools this 
-way if we're using them repeatedly in different containers. So what's the recommended 
+Perfect! So, we can now use these tools: `ps` and `top`. But where do we have this
+command executed? Of course we can attempt to run this inside the interactive shell,
+but is this the correct way to approach this? Maybe not. Later, we are going to
+deploy our application in such a way that would not give us read-write access to the
+storage inside the container, plus it's also inconvenient to install tools this way
+if we're using them repeatedly in different containers. So what's the recommended
 process?
 
 ## Containerfile
 
 Take a look at this Containerfile:
 
-```Containerfile
+```text
 FROM python:3.15-slim-trixie
 
 RUN apt-get update && apt-get install -y procps
@@ -81,18 +84,31 @@ docker.io/library/python         3.15-slim-trixie    b712a21e16c4  45 hours ago 
 ```
 
 What do we see? Our original image is still there, untouched. We have a new image, it is
-larger in size, and has ... wait ... no name or tag (oops)!
+larger in size, but it has no name or tag.
 
-Let's fix this. We haven't given our project a name yet. We have been naming our container 
-runs TestApp, but maybe now we should give it a formal name? Of course, if we're following 
-this tutorial with our own project and use case in mind we can use any name we like. We can 
-also use semantic versions for tags. Latest is also a good tag to use, but remember from 
-tutorial 01 that tags can be redirected and having permanent tags alongside temporary ones 
-is best practice. We're going to use `hello_podman:0.1.0` here:
+First, why has it grown so large? We have performed two apt-get actions inside the
+container: `update` and `install`. Of course, we expect `install` to add to the image
+size as the added code must take up some space on the filesystem. But what about
+`update`? Before we perform this action, the build process has no insight about what
+packages are available to install, therefore the `install` would fail. Crucially, the
+`update` downloads and caches package-index information. In this example, that metadata
+accounts for most of the extra size.
+
+Now let's address the name and tag issue. We haven't given our project a name yet. We
+have been naming our container runs TestApp, but maybe now we should give it a formal
+name? Of course, if we're following this tutorial with our own project and use case
+in mind we can use any name we like. We can also use semantic versions for tags.
+Latest is also a good tag to use, but remember from tutorial 01 that tags can be
+redirected and having permanent tags alongside temporary ones is best practice. We're
+going to use `hello_podman:0.1.0` here:
 
 ```bash
-podman tag 82fa99161e58 hello_podman:0.1.0
-podman tag 82fa99161e58 hello_podman:latest
+podman tag 82fa99161e58 \
+  hello_podman:0.1.0
+
+podman tag 82fa99161e58 \
+  hello_podman:latest
+
 podman image list
 ```
 
@@ -113,7 +129,7 @@ MB. Can we improve this? Our next target is image version 0.1.1. Let's see if we
 
 Our new Containerfile:
 
-```Containerfile
+```text
 FROM python:3.15-slim-trixie
 
 RUN apt-get update
@@ -121,11 +137,14 @@ RUN apt-get install -y --no-install-recommends procps
 ```
 
 According to some sources, `--no-install-recommends` prevents apt-get from installing 
-recommended packages that aren't strictly required. I'm not totally convinced, but 
-we can try this for version 0.1.1 and see what happens...
+recommended packages that aren't strictly required. We can try this for version 0.1.1
+and see what happens...
 
 ```bash
-podman build -t hello_podman:0.1.1 .
+podman build \
+  -t hello_podman:0.1.1 \
+  .
+
 podman image list
 ```
 
@@ -140,7 +159,9 @@ Great, so the build is successful, and we have a new IMAGE ID, but `latest` stil
 the older image, let's fix:
 
 ```bash
-podman tag fb56e01ae25c hello_podman:latest
+podman tag fb56e01ae25c \
+  hello_podman:latest
+
 podman image list
 ```
 
@@ -153,7 +174,7 @@ localhost/hello_podman           0.1.0               82fa99161e58  29 minutes ag
 
 That's better. But, we also see my suspicions are correct - there has been no reduction in image size. So, can we go further? Take a look at this new Containerfile:
 
-```Containerfile
+```text
 FROM python:3.15-slim-trixie
 
 RUN apt-get update
@@ -161,10 +182,22 @@ RUN apt-get install -y --no-install-recommends procps
 RUN rm -rf /var/lib/apt/lists/*
 ```
 
+This technique of running `rm -rf /var/lib/apt/lists/*` to remove the package-index
+metadata is specific to removing package-index data with `apt-get`. It does not
+apply to every package manager or every image-size problem. Cache cleanup addresses
+temporary build-time data, while `--no-install-recommends` and choosing only
+required tools address unnecessary package dependencies. These are separate concerns,
+and reducing the number or size of filesystem layers is one more possible optimisation
+rather than the only reason to minimise an image.
+
 While we are at it, can we add more than one tag per build?
 
 ```bash
-podman build -t hello_podman:0.1.2 -t hello_podman:latest .
+podman build \
+  -t hello_podman:0.1.2 \
+  -t hello_podman:latest \
+  .
+
 podman image list
 ```
 
@@ -182,7 +215,7 @@ iterations. Is there anything else we can do?
 
 Let's try one more optimisation to our Containerfile:
 
-```Containerfile
+```text
 FROM python:3.15-slim-trixie
 
 RUN apt-get update \
@@ -190,13 +223,21 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 ```
 
-The reason is that Docker/Podman image builds produce filesystem layers. Combining these 
-commands into one RUN instruction means the package installation and removal of the package 
-lists happen in the same layer. Otherwise, deleting files in a subsequent layer doesn't 
-necessarily remove their contribution to the overall image size. Has this worked?
+The reason is that Docker/Podman image builds produce filesystem layers. Combining these
+commands into one RUN instruction means the package installation and removal of the package
+lists happen in the same layer. Otherwise, deleting files in a subsequent layer doesn't
+necessarily remove their contribution to the overall image size. The final total image size
+will of course depend on many factors, such as the local engine, base image, cache, and
+package manager.
+
+Has this worked?
 
 ```bash
-podman build -t hello_podman:0.1.3 -t hello_podman:latest .
+podman build \
+  -t hello_podman:0.1.3 \
+  -t hello_podman:latest \
+  .
+
 podman image list
 ```
 
@@ -232,17 +273,28 @@ out now:
 
 ```bash
 podman stop TestRun
-podman ps -a # To confirm removal of TestRun
-podman rm TestRun # If the container still exists
+
+# To confirm removal of TestRun
+podman ps -a
+
+# --rm should automatically remove stopped containers, but if it is omitted
+# and the container still exists:
+podman rm TestRun
 ```
 
 Using `podman ps -a` will display all containers, even any that have been stopped.
-Use this to ensure any containers that are doen with are not kept around. It is also
+Use this to ensure any containers that are done with are not kept around. It is also
 required if you intend to replace an existing container with one having the same name.
 
 ```bash
-podman run -d --rm --name HelloPodman hello_podman:0.1.3 '/bin/sh' -c 'sleep 86400'
-podman exec -it HelloPodman /usr/bin/bash
+podman run -d --rm \
+  --name HelloPodman \
+  hello_podman:0.1.3 \
+  /bin/sh -c 'sleep 86400'
+
+podman exec -it \
+  HelloPodman \
+  /usr/bin/bash
 ```
 
 ```text
@@ -270,24 +322,23 @@ of course a contrived example, and an advanced user may not need these specific 
 they are familiar with the contents of their image and the code it is running, but this 
 helps any new user to understand what is happening when they run a container. 
 
-
-
 Let's try testing and running some python code in the next tutorial.
 
 ## Conclusion
 
 One important principle: containers can contain the specific tools and dependencies
 required for the job they are designed for. Developers have tight control of these. 
-The tools added during this tutorial are a demonstration of this, but in reality, 
-these tools would be removed before deploying into production as these add unnecessary 
-bloat.
+The tools added during this tutorial are a demonstration of this. Depending on the
+use-case, some developers may remove these tools. Sometimes diagnostics and
+debugging tools may be justified in production images when they do not create an
+unacceptable attack surface or size cost.
 
 ## Summary
 
 We have learned some stuff:
 
 - We can build our own images
-- We can tag our owm images, and even reassign tags
+- We can tag our own images, and even reassign tags
 - We can follow best-practices around minimising image size
 - We have control over what our own image contains
 

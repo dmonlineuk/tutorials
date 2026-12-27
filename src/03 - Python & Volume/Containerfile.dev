@@ -1,5 +1,7 @@
 FROM python:3.15-slim-trixie
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends procps \
+    && apt-get install -y --no-install-recommends \
+    procps \
+    vim \
     && rm -rf /var/lib/apt/lists/*
