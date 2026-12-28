@@ -300,6 +300,19 @@ volume is storage managed by Podman, identified by a name instead. Both can
 outlive a container, but their contents are separate: creating a named volume
 does not copy the files from our `data` bind mount.
 
+How much can we store? By default, a container's writable layer, a named volume
+and a bind mount all use storage provided by the system hosting them. They are
+usually limited by the free space on their respective backing filesystems, not
+necessarily all the free space on the host. A bind mount might be on a
+different disk from Podman's container and volume storage. Filesystem quotas,
+container or volume limits, and available inodes can also restrict writes.
+
+On a Podman machine, container storage and named volumes may be inside a virtual
+machine with its own disk limit, even if the physical host has more free space.
+Mounted host directories can have different limits again. Container storage is
+shared with other images, containers and volumes, so available space can change
+as they use it.
+
 Create a new volume and inspect it:
 
 ```bash
