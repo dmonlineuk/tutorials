@@ -57,10 +57,15 @@ One common solution is a registry that all eligible nodes can access. If the
 registry requires authentication, the cluster also needs the appropriate image
 pull credentials.
 
-For this first exercise, if you have administrative access to your k3s nodes
-and no registry set up, you can import the image into each eligible node's
-containerd image store. This is a k3s-specific preparation step; a managed
-service such as AKS would normally use a cluster-accessible registry instead.
+Choose one of the following options. The archive import is the default for
+this lesson; the registry option avoids copying the archive to every node.
+
+### Option 1: Copy and import the image (default)
+
+If you have administrative access to your k3s nodes, you can import the image
+into each eligible node's containerd image store. This is a k3s-specific
+preparation step; a managed service such as AKS would normally use a
+cluster-accessible registry instead.
 
 On the machine where you built the image, tag it and save it as an archive:
 
@@ -94,9 +99,51 @@ sudo k3s ctr --namespace k8s.io images import /tmp/hello-api-0.2.0.tar
 The image must be compatible with the node's processor architecture. If you
 cannot access the nodes or distribute the image this way, use a registry
 accessible to the cluster instead, or ask your cluster administrator for help.
-When using a registry, replace the image name in the YAML below with the
-registry's full image reference. Do not push an image to a registry unless you
-are authorised to use it.
+
+### Option 2: Use a private registry
+
+These examples use `my-cr.local:5000` as a placeholder; replace it with your
+registry's address. Registry names are resolved where they are used. Podman
+uses an address reachable from the development machine when pushing; the Pod's
+image reference uses an address reachable from the cluster nodes, not
+necessarily from the machine running `kubectl`. These addresses may differ.
+
+The registry hostname used by k3s must resolve and be reachable from every
+node that may run the Pod, including schedulable server nodes. If you use
+different names to push and pull, both must reach the same registry. Use the
+repository path and tag you pushed, even when the registry hostname differs.
+The image must also be compatible with those nodes' processor architectures.
+
+If the image is already in the registry, skip the following push. Otherwise,
+on the machine with the local image, tag and push it to a registry you are
+authorised to use:
+
+```bash
+podman tag hwprod:0.2.0 my-cr.local:5000/hwprod:0.2.0
+podman push my-cr.local:5000/hwprod:0.2.0
+```
+
+Podman may need registry authentication and configuration for its TLS
+certificate or HTTP endpoint. If authentication is required, use `podman login
+my-cr.local:5000` before pushing; this login does not configure k3s. See the
+[Podman login documentation](https://docs.podman.io/en/latest/markdown/podman-login.1.html).
+
+Separately, k3s may need registry authentication and configuration for a custom
+CA certificate or an HTTP endpoint on **each node that may pull the image**.
+K3s reads `/etc/rancher/k3s/registries.yaml` at startup, and changes require
+restarting k3s on each affected node. Make sure the configuration and any
+credentials apply to the registry name used by the Pod, such as `my-cr.local:5000`.
+K3s defaults to HTTPS; an HTTP registry requires appropriate k3s configuration.
+Alternatively, registry credentials can be supplied to the Pod with an image
+pull Secret. Setting up the registry, node configuration and credentials is
+outside this lesson; see the
+[k3s private registry guide](https://docs.k3s.io/installation/private-registry)
+and [Kubernetes image pull Secret guide](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/).
+Prefer trusted TLS rather than disabling certificate verification; HTTP sends
+registry traffic without TLS protection.
+
+After creating the namespace in the next section, use the registry image
+reference in the Pod YAML as described below.
 
 ## Create a namespace
 
@@ -136,13 +183,39 @@ spec:
       emptyDir: {}
 ```
 
+If you chose the registry option, replace the `image` line with the
+cluster-reachable registry name and the repository path and tag you pushed.
+For the example above:
+
+```yaml
+      image: my-cr.local:5000/hwprod:0.2.0
+```
+
+Do not include `http://` or `https://` in the image reference; the registry
+connection protocol is configured separately.
+
+If your cluster uses an image pull Secret rather than node-level credentials,
+create it in `hello-tutorial` using your cluster's approved process, then add
+it under the Pod's `spec` (at the same level as `containers`):
+
+```yaml
+  imagePullSecrets:
+    - name: regcred
+```
+
+Replace `regcred` with the name of your Secret. A Pod can only use an image
+pull Secret in its own namespace.
+
 What does this describe?
 
 - `apiVersion` and `kind` identify the Kubernetes resource type: a Pod.
 - `metadata.name` gives the Pod its name.
 - `spec` describes what should run. Our Pod has one container using the API
   image. `IfNotPresent` uses an image already on the node if available; otherwise
-  Kubernetes attempts to pull it.
+  Kubernetes attempts to pull it. For the registry option, an already cached
+  image with the same tag can therefore be used without a new pull. Set
+  `imagePullPolicy: Always` if you want Kubernetes to check the registry on
+  each container start; cached layers can still be reused.
 - `containerPort: 8000` records the port our API listens on. Like `EXPOSE` in
   lesson 04, this does not publish the port.
 - `emptyDir` gives the Pod a temporary directory, mounted as `/data` in the
@@ -179,8 +252,9 @@ kubectl logs hello-api -n hello-tutorial
 
 For example, `ImagePullBackOff` may mean that the image is not available on the
 chosen node and cannot be pulled. Check the image name, the node where the Pod
-was scheduled and, if using a registry, the registry access and credentials.
-Logs may not be available until the container has started.
+was scheduled and, if using a registry, the node's DNS, network access, TLS
+configuration and credentials. If using a pull Secret, check its name and
+namespace. Logs may not be available until the container has started.
 
 ## Connect to the API
 
