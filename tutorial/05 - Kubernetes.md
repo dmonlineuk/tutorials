@@ -336,8 +336,8 @@ deleted when that Pod is removed from its node. Creating another Pod with the
 same name does not restore the old directory.
 
 This is different from the named Podman volume we used in lesson 04. In the
-next lesson we will look at Kubernetes persistent storage and how a Pod can
-request it.
+[next lesson](./06%20-%20Persistent%20Storage.md), we will look at Kubernetes
+persistent storage and how a Pod can request it.
 
 ## Cleaning up
 
