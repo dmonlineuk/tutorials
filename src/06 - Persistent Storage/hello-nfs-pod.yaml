@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hello-nfs-api
+spec:
+  containers:
+    - name: hello-api
+      image: lesson.local/hello-api:0.2.0
+      imagePullPolicy: IfNotPresent
+      ports:
+        - containerPort: 8000
+      volumeMounts:
+        - name: hello-data
+          mountPath: /data
+  volumes:
+    - name: hello-data
+      persistentVolumeClaim:
+        claimName: hello-nfs-data

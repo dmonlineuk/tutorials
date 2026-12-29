@@ -8,7 +8,8 @@ repeat the experiment.
 We will use k3s and its `local-path` StorageClass. The Kubernetes resources
 also apply to other distributions, but their storage configuration and
 behaviour may differ. This exercise demonstrates persistence across Pod
-replacement, not storage that is automatically replicated across nodes.
+replacement, not storage that is automatically replicated across nodes. An
+optional exercise later uses an existing NFS-backed StorageClass instead.
 
 ## What are PVs, PVCs and StorageClasses?
 
@@ -266,10 +267,193 @@ system, such as Longhorn, or an external storage service suited to your
 workload. Those alternatives have their own requirements and trade-offs and
 are outside this lesson.
 
+## Optional: Try an NFS-backed StorageClass
+
+If you already have a working, dynamically provisioned NFS StorageClass,
+you can repeat the persistence test with it. This example calls the class
+`my-storageclass`; replace that placeholder with your own class name. Setting
+up NFS, its provisioner and the StorageClass is outside this lesson. This
+exercise uses a new PVC and Pod, leaving the local-path claim unchanged. It
+does not copy the previously saved name to NFS.
+
+Check the class and its provisioner, binding mode and reclaim policy:
+
+```bash
+kubectl get storageclass my-storageclass -o yaml
+```
+
+The output identifies the driver in `provisioner`, but a StorageClass does
+**not** list the access modes it supports. Check the driver's documentation
+for supported modes, or ask your storage administrator. For example,
+`nfs.csi.k8s.io` identifies the [Kubernetes NFS CSI driver](https://github.com/kubernetes-csi/csi-driver-nfs);
+the `ReadWriteOnce` claim below is a reasonable single-node request to try with
+it. The class's `volumeBindingMode` and `reclaimPolicy` describe binding and
+cleanup, not supported access modes.
+
+Also confirm that the NFS export and its permissions allow the workload to
+write, and that eligible nodes can reach and mount it with any required NFS
+client support. Check how your provisioner handles requested capacity,
+deletion and any charges. Ask your storage administrator if unsure; do not
+change the cluster's default class.
+
+Use the `hello-storage-tutorial` namespace if you created it for this lesson
+and it still exists. If you already cleaned it up, create it again:
+
+```bash
+kubectl create namespace hello-storage-tutorial
+```
+
+Do not run that command if the namespace already exists. If it is not yours
+or the names `hello-nfs-data` or `hello-nfs-api` are already in use, choose
+an unused namespace or names and substitute them throughout this exercise.
+Any required image pull Secret must also exist in the chosen namespace.
+
+Create `hello-nfs-pvc.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hello-nfs-data
+spec:
+  storageClassName: my-storageclass
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 128Mi
+```
+
+This requests a **separate** volume. The size is a request and may not be an
+enforced quota; that depends on the NFS provisioner and storage configuration.
+We use `ReadWriteOnce` for this single-Pod test. Some NFS storage classes also
+support `ReadWriteMany`, but that does not make this application safe for
+concurrent writers.
+
+Create `hello-nfs-pod.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hello-nfs-api
+spec:
+  containers:
+    - name: hello-api
+      image: lesson.local/hello-api:0.2.0
+      imagePullPolicy: IfNotPresent
+      ports:
+        - containerPort: 8000
+      volumeMounts:
+        - name: hello-data
+          mountPath: /data
+  volumes:
+    - name: hello-data
+      persistentVolumeClaim:
+        claimName: hello-nfs-data
+```
+
+As before, replace the image reference if using a registry and add an
+`imagePullSecrets` entry under `spec` if required. The Pod mounts
+`hello-nfs-data` at `/data`, rather than the local-path `hello-data` claim.
+
+Create both resources, then wait for the Pod and inspect the claim:
+
+```bash
+kubectl create -n hello-storage-tutorial -f hello-nfs-pvc.yaml
+kubectl create -n hello-storage-tutorial -f hello-nfs-pod.yaml
+kubectl wait -n hello-storage-tutorial \
+  --for=condition=Ready \
+  pod/hello-nfs-api \
+  --timeout=120s
+kubectl get pvc -n hello-storage-tutorial
+kubectl get pod hello-nfs-api -n hello-storage-tutorial -o wide
+```
+
+The new claim should become `Bound`. As with the earlier exercise,
+`WaitForFirstConsumer` may leave it pending until a Pod needs it. If the Pod
+does not become ready, inspect `kubectl describe pvc hello-nfs-data -n
+hello-storage-tutorial` and `kubectl describe pod hello-nfs-api -n
+hello-storage-tutorial`; check provisioning, NFS connectivity, mount and
+write permissions, and image access. A bound claim and a successful
+write-and-read test below verify this particular request works; they do not
+list every access mode supported by the driver.
+
+Stop any earlier port-forward, then forward this Pod in one terminal:
+
+```bash
+kubectl port-forward -n hello-storage-tutorial \
+  --address 127.0.0.1 \
+  pod/hello-nfs-api 18080:8000
+```
+
+After the forwarding message appears, use a second terminal on the same
+machine:
+
+```bash
+curl http://127.0.0.1:18080/
+curl -X POST \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Alex"}' \
+  http://127.0.0.1:18080/
+curl http://127.0.0.1:18080/
+```
+
+For a newly provisioned empty volume, the first response should be
+`{"message": "Hello, Unknown!"}`; the POST and second GET should return
+`{"message": "Hello, Alex!"}`. If the API returns a read or write error,
+check `kubectl logs hello-nfs-api -n hello-storage-tutorial` and the NFS
+permissions; a ready Pod does not guarantee that the application can write.
+Stop the port-forward, then replace only the NFS-backed Pod:
+
+```bash
+kubectl delete pod hello-nfs-api -n hello-storage-tutorial
+kubectl create -n hello-storage-tutorial -f hello-nfs-pod.yaml
+kubectl wait -n hello-storage-tutorial \
+  --for=condition=Ready \
+  pod/hello-nfs-api \
+  --timeout=120s
+kubectl get pod hello-nfs-api -n hello-storage-tutorial -o wide
+```
+
+Restart the NFS Pod's port-forward using the command above and repeat the GET.
+It should still return `{"message": "Hello, Alex!"}` because the PVC was not
+deleted. NFS can make data accessible from different nodes, provided they can
+mount the export and the storage and scheduling configuration permit it. This
+test does not prove node failover, replication or backup: the NFS server and
+network have their own availability and data-protection requirements.
+
+When finished, stop the port-forward and remove only the NFS Pod if you want
+to keep its claim and data:
+
+```bash
+kubectl delete -n hello-storage-tutorial -f hello-nfs-pod.yaml
+```
+
+Before deleting the NFS claim, inspect its bound PV and reclaim policy:
+
+```bash
+kubectl describe pvc hello-nfs-data -n hello-storage-tutorial
+kubectl describe pv PV_NAME
+```
+
+Replace `PV_NAME` with the claim's volume name. The reclaim policy and
+provisioner's configuration determine whether the NFS data is deleted,
+retained or otherwise handled. Only if you no longer need the data and
+understand that behaviour, delete the claim:
+
+```bash
+kubectl delete -n hello-storage-tutorial -f hello-nfs-pvc.yaml
+```
+
+Keep the namespace while either lesson's claim or other needed resources
+remain; deleting the namespace also deletes its PVCs.
+
 ## Cleaning up
 
-Stop the port-forward with `Ctrl+C`. To remove only the Pod and keep the data
-for now:
+If you ran the local-path exercise and have not already removed its Pod, stop
+its port-forward with `Ctrl+C`. To remove only that Pod and keep the data for
+now:
 
 ```bash
 kubectl delete -n hello-storage-tutorial -f hello-pod.yaml
@@ -287,8 +471,8 @@ administrative handling; deleting and recreating a claim does not
 automatically reconnect it to that data. Other storage systems may have
 additional cleanup behaviour.
 
-Only if you no longer need the data and understand the reclaim policy, delete
-the claim:
+If the local-path claim still exists, only delete it if you no longer need
+the data and understand the reclaim policy:
 
 ```bash
 kubectl delete -n hello-storage-tutorial -f hello-pvc.yaml
