@@ -348,6 +348,9 @@ want to keep.
 - Packaging an application does not provide authentication, shared state,
   TLS or backups.
 
+In [lesson 10](./10%20-%20Publishing%20Helm%20Charts.md), we publish and
+retrieve a versioned chart using an OCI registry.
+
 ## Homework
 
 - What is the difference between the chart version and `appVersion`?

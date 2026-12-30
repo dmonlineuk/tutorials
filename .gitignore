@@ -224,3 +224,5 @@ __marimo__/
 
 # Local Helm lesson values
 /src/09 - Helm Charts/my-values.yaml
+/helm-publishing-lesson/
+/hello-ingress-lesson/
