@@ -75,10 +75,16 @@ approved process and the documentation for your Helm version. Avoid disabling
 certificate verification.
 
 If authentication is required, log in with the registry hostname and port
-only, replacing the placeholder username and address:
+only, replacing the placeholder username and address. For HTTPS:
 
 ```bash
 helm registry login my-cr.local:5000 --username REGISTRY_USER
+```
+
+For an explicitly approved **HTTP-only** registry, use this command instead:
+
+```bash
+helm registry login my-cr.local:5000 --username REGISTRY_USER --plain-http
 ```
 
 Enter the password or token at Helm's prompt; do not put it in a command,
@@ -86,13 +92,12 @@ values file or repository. If the registry permits anonymous push and pull,
 login is not needed. Helm stores login information on the Helm machine;
 protect that account and its configuration.
 
-For an explicitly approved **HTTP-only** registry, Helm commands must be told
-to use plain HTTP. For example, append `--plain-http` to `helm registry login`,
-`helm push` and `helm pull` below. This is not encrypted: credentials and
-traffic may be exposed. Use it only on an appropriately trusted network and
-prefer HTTPS with a trusted certificate. Flag availability varies by Helm
-version; check `helm COMMAND --help` for your installed version and use a
-supported version if `--plain-http` is unavailable.
+For an HTTP-only registry, use the `--plain-http` alternatives for the push
+and pull below as well, even if login is not required. HTTP is not encrypted:
+credentials and traffic may be exposed. Use it only on an appropriately
+trusted network and prefer HTTPS with a trusted certificate. Flag availability
+varies by Helm version; check `helm COMMAND --help` for your installed version
+and use a supported version if `--plain-http` is unavailable.
 
 ## Package the chart
 
@@ -140,10 +145,17 @@ If the version is already present or its status is uncertain, choose a new
 version and repackage with that version, updating the filename and version in
 all the commands below.
 
-For the example address and path, push the package:
+For the example address and path, choose **one** push command. For HTTPS:
 
 ```bash
 helm push ./hello-api-0.1.1.tgz oci://my-cr.local:5000/helm-charts
+```
+
+For an HTTP-only registry, use this instead:
+
+```bash
+helm push ./hello-api-0.1.1.tgz oci://my-cr.local:5000/helm-charts \
+  --plain-http
 ```
 
 Use the registry path **without** the chart name or tag in this push command.
@@ -166,12 +178,26 @@ mkdir downloaded
 ```
 
 If `downloaded` already exists, choose an unused directory and substitute it
-below. Then run:
+below. Choose **one** pull command. For HTTPS:
 
 ```bash
 helm pull oci://my-cr.local:5000/helm-charts/hello-api \
   --version 0.1.1 \
   --destination downloaded
+```
+
+For an HTTP-only registry, use this instead:
+
+```bash
+helm pull oci://my-cr.local:5000/helm-charts/hello-api \
+  --version 0.1.1 \
+  --destination downloaded \
+  --plain-http
+```
+
+Then inspect the downloaded archive:
+
+```bash
 helm show chart ./downloaded/hello-api-0.1.1.tgz
 helm show values ./downloaded/hello-api-0.1.1.tgz
 ```
