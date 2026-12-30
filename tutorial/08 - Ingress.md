@@ -434,8 +434,9 @@ resources in the earlier lesson namespaces.
 
 ## Looking ahead
 
-Next we can package the Deployment, Service and Ingress into a Helm chart,
-making settings such as the image and hostname configurable.
+In [lesson 09](./09%20-%20Helm%20Charts.md), we package the Deployment,
+Service and Ingress into a Helm chart, making settings such as the image and
+hostname configurable.
 
 ## Summary
 
