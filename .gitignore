@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local Helm lesson values
+/src/09 - Helm Charts/my-values.yaml

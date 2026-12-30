@@ -133,7 +133,9 @@ ingress:
 ```
 
 If that file already exists, choose another name and substitute it in the
-commands below rather than overwriting it. Edit the image repository and tag
+commands below rather than overwriting it. The repository ignores the default
+`my-values.yaml` path; a differently named values file is not automatically
+ignored. Edit the image repository and tag
 if you use a registry; for example, the repository could be
 `my-cr.local:5000/hwprod` with tag `"0.2.0"`. Use the registry name reachable
 by the k3s nodes, not necessarily the development machine. Registry setup is

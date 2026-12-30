@@ -154,7 +154,10 @@ podman run -it --rm \
 
 cp /shared/helloworld.py .
 python helloworld.py
+exit
 ```
+
+`exit` returns you to the host shell for the image builds below.
 
 ## Project Planning
 

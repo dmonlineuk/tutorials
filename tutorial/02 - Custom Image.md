@@ -43,6 +43,9 @@ storage inside the container, plus it's also inconvenient to install tools this 
 if we're using them repeatedly in different containers. So what's the recommended
 process?
 
+Run `exit` inside the container to return to the host shell before building
+the image below. The detached `TestRun` container remains running.
+
 ## Containerfile
 
 Take a look at this Containerfile:
@@ -100,13 +103,15 @@ name? Of course, if we're following this tutorial with our own project and use c
 in mind we can use any name we like. We can also use semantic versions for tags.
 Latest is also a good tag to use, but remember from tutorial 01 that tags can be
 redirected and having permanent tags alongside temporary ones is best practice. We're
-going to use `hello_podman:0.1.0` here:
+going to use `hello_podman:0.1.0` here. Replace `IMAGE_ID` with the ID of
+your newly built image from `podman image list`; the ID in the example output
+above will be different:
 
 ```bash
-podman tag 82fa99161e58 \
+podman tag IMAGE_ID \
   hello_podman:0.1.0
 
-podman tag 82fa99161e58 \
+podman tag IMAGE_ID \
   hello_podman:latest
 
 podman image list
@@ -159,7 +164,7 @@ Great, so the build is successful, and we have a new IMAGE ID, but `latest` stil
 the older image, let's fix:
 
 ```bash
-podman tag fb56e01ae25c \
+podman tag hello_podman:0.1.1 \
   hello_podman:latest
 
 podman image list
@@ -276,9 +281,12 @@ podman stop TestRun
 
 # To confirm removal of TestRun
 podman ps -a
+```
 
-# --rm should automatically remove stopped containers, but if it is omitted
-# and the container still exists:
+`--rm` should automatically remove the stopped container. If it was started
+without `--rm` and still exists, remove it with:
+
+```bash
 podman rm TestRun
 ```
 
@@ -321,6 +329,15 @@ we're in a good place to debug any stalled processes inside our container. This 
 of course a contrived example, and an advanced user may not need these specific tools if 
 they are familiar with the contents of their image and the code it is running, but this 
 helps any new user to understand what is happening when they run a container. 
+
+When finished, run `exit` inside the container to return to the host. Then
+stop the detached container so its name is free for the next lesson:
+
+```bash
+podman stop HelloPodman
+```
+
+Because it was started with `--rm`, it is removed when stopped.
 
 Let's try testing and running some python code in the next tutorial.
 

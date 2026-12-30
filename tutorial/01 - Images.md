@@ -336,6 +336,9 @@ How does this work? Well, `exec` tells podman to run a specific command. We tell
 at the end, to run `/usr/bin/sh`. We recognise `-it` - this is so we attach our 
 terminal to the running command.
 
+When finished, run `exit` inside the container to return to the host shell.
+The detached `TestRun` container keeps running for the next lesson.
+
 ## Conclusion
 
 One important principle: a container doesn't need to resemble a complete desktop or 
