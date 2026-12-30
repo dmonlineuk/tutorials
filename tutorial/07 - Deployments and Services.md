@@ -631,9 +631,9 @@ you want to keep. Resources in the separate lesson 06 namespace are unaffected.
 
 ## Looking ahead
 
-Next we can introduce an Ingress and the k3s Traefik controller to route HTTP
-traffic to a Service. That will involve hostnames, TLS and limiting access to
-this unauthenticated API.
+In [lesson 08](./08%20-%20Ingress.md), we introduce an Ingress and the k3s
+Traefik controller to route HTTP traffic to a Service, including hostnames,
+TLS and limiting access to this unauthenticated API.
 
 ## Summary
 
