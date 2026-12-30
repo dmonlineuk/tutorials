@@ -30,7 +30,8 @@ replicas.
 
 Kubernetes currently recommends the newer Gateway API for future
 development. Ingress remains supported, and is useful to learn because it is
-widely deployed, including with k3s and Traefik.
+widely deployed, including with k3s and Traefik. We will compare the two later
+in the lesson; you do not need to replace a working Ingress to continue.
 
 ## Before we start
 
@@ -292,6 +293,117 @@ problems, or restrict who may reach the application. For an actual service,
 also consider authentication, authorisation, network policy and appropriate
 firewall or VPN controls.
 
+## A look at Gateway API
+
+Gateway API is a newer set of Kubernetes resources for configuring network
+traffic. It separates the traffic-handling infrastructure from the routes
+that applications attach to it. This can make shared infrastructure easier
+to manage and provides more standardised routing features, including HTTP
+header matching and traffic weighting. Feature support can still vary by
+controller and version.
+
+The main resources for an HTTP route are:
+
+- **GatewayClass** identifies a class of Gateways and the controller
+  responsible for it. It is conceptually similar to choosing an
+  IngressClass, although the resources are not interchangeable.
+- **Gateway** represents an instance of traffic-handling infrastructure.
+  Its listeners specify details such as protocol, port, optional hostname
+  and TLS configuration, and which routes are allowed to attach.
+- **HTTPRoute** attaches to a Gateway and describes HTTP matching and
+  forwarding rules, such as a hostname and path leading to a Service.
+
+In a larger organisation, a platform team might manage the GatewayClass and
+Gateway, while an application team manages the HTTPRoute and Service. A home
+lab can still use the same structure even if one person manages everything.
+For example, the route we just made would conceptually look like this:
+
+```text
+curl -> Gateway listener -> HTTPRoute -> hello-api Service -> ready API Pod
+```
+
+The controller implements the configuration: the resource names above are
+not themselves a proxy. **Traefik can implement Gateway API as well as
+Ingress**, so learning Gateway API does not necessarily mean replacing
+Traefik. The Ingress route you just tested can remain in place.
+
+For comparison, here is an illustrative HTTPRoute for the same hostname and
+Service. This is **not** a complete, ready-to-apply example: it assumes a
+compatible Gateway named `example-gateway` already exists in the same
+namespace and has a listener that accepts the route.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: hello-api
+spec:
+  parentRefs:
+    - name: example-gateway
+  hostnames:
+    - hello.example.test
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: hello-api
+          port: 80
+```
+
+`parentRefs` selects the Gateway, and `backendRefs` points to the Service
+port, just as our Ingress backend did. The Gateway listener must allow the
+route to attach, and its hostname must be compatible with the route's
+hostname. Cross-namespace attachments or backend references have additional
+permission rules. Creating this HTTPRoute alone would not create the Gateway
+or guarantee a working route.
+
+### Can my k3s cluster use it?
+
+Gateway API support depends on your k3s and Traefik versions and
+configuration. The Gateway API resource definitions and a compatible
+controller are separate requirements. K3s packaging varies by version, and
+Traefik's Gateway provider may need enabling separately; a working Traefik
+Ingress does **not** prove Gateway API is enabled. Check the
+[k3s networking documentation](https://docs.k3s.io/networking/networking-services)
+and the documentation for your installed Traefik version before making any
+changes.
+
+You can inspect what the API server knows without changing the cluster:
+
+```bash
+kubectl api-resources --api-group=gateway.networking.k8s.io
+```
+
+If `gatewayclasses`, `gateways` and `httproutes` are listed, their resource
+types are available; this does not prove a controller is installed, enabled
+or healthy. If you have permission to inspect them, look for existing
+resources:
+
+```bash
+kubectl get gatewayclass
+kubectl get gateway --all-namespaces
+kubectl get httproute --all-namespaces
+```
+
+If the resource types are absent, do not run the latter commands: they cannot
+list resources the API server does not know. A permission error is different
+from an empty list; ask your administrator if you cannot inspect them.
+Existing resources can be examined with `kubectl describe`, including their
+status conditions. For example, route conditions such as `Accepted` and
+`ResolvedRefs` help show whether the controller accepted the route and
+resolved its references. Their meaning is specific to the parent and
+controller reporting them; they are not proof that the route is reachable
+or secure.
+
+This is a read-only introduction: we are not installing CRDs, enabling a
+provider or creating a Gateway or HTTPRoute. Those changes can affect shared
+cluster routing. A practical migration should first check version
+compatibility, access restrictions and existing route conflicts. The
+[Kubernetes Gateway API overview](https://kubernetes.io/docs/concepts/services-networking/gateway/)
+is a useful starting point.
+
 ## Cleaning up
 
 Remove the route first so Traefik no longer routes this hostname to the
@@ -331,6 +443,8 @@ making settings such as the image and hostname configurable.
 - A host and path select a backend Service and its Service port.
 - `curl --resolve` tests a hostname against an address without changing DNS.
 - Restrict access to this unauthenticated API; TLS alone is not access control.
+- Gateway API separates Gateway infrastructure from routes and can also use
+  Traefik, when configured and supported.
 
 ## Homework
 
