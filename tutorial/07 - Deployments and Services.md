@@ -302,22 +302,324 @@ make this API safe for multiple replicas.
 A real multi-replica application needs a design suited to its data: for
 example, a database or service that coordinates updates, with appropriate
 backups and recovery. Storage availability and application correctness are
-separate concerns. We will not add shared storage or modify the API in this
-lesson.
+separate concerns. In the optional exercise below we will share NFS storage,
+without changing the API, so we can see both the benefit and its limits.
+
+## Optional: Share NFS storage between replicas
+
+If you have an existing dynamically provisioned NFS StorageClass that supports
+`ReadWriteMany`, you can try two replicas using a shared PVC. `ReadWriteMany`
+requests read-write access from multiple nodes. The example uses
+`my-storageclass` as a placeholder: substitute your own StorageClass name.
+This exercise creates separate resources; it does not change the original
+Deployment or the PVCs from lesson 06.
+
+**This is a teaching experiment, not a concurrency-safe application.** Run
+the requests below one at a time. The API writes directly to a shared file
+without coordinating with other replicas. Even two overlapping requests can
+produce lost updates or incomplete reads; this is not a problem only at
+thousands or millions of requests. A shared mount does not provide application
+transactions or make concurrent requests safe. Readiness probes also read
+the file and may overlap a write, even when your manual requests are
+sequential.
+
+### Prepare the shared claim
+
+Stop any port-forward from the earlier exercise. Check the StorageClass:
+
+```bash
+kubectl get storageclass my-storageclass -o yaml
+```
+
+The output identifies the provisioner, binding mode and reclaim policy, but
+does not list supported access modes. Check the provisioner's documentation
+or ask your administrator whether `ReadWriteMany` is supported. Confirm that
+eligible nodes can reach and mount the NFS export and that its permissions
+allow the API to write. NFS setup and any required node-side client support
+are outside this lesson. See lesson 06 for more on NFS provisioning.
+
+Use the lesson's `hello-replicas-tutorial` namespace if it still exists and
+belongs to you. If you have already deleted it, create it again:
+
+```bash
+kubectl create namespace hello-replicas-tutorial
+```
+
+Do not create it again if it exists. If it is not yours or the shared
+resource names below are already in use, choose an unused namespace and
+substitute it in all the commands. Any image pull Secret must exist in the
+chosen namespace.
+
+Create `hello-shared-pvc.yaml`, substituting your StorageClass name. A copy is
+available in [the lesson source directory](../src/07%20-%20Deployments%20and%20Services/hello-shared-pvc.yaml).
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hello-shared-data
+spec:
+  storageClassName: my-storageclass
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 128Mi
+```
+
+This is a new claim and does not copy data from previous exercises. The
+requested size is not necessarily an enforced quota; check the provisioner's
+behaviour and available space. Create and inspect it:
+
+```bash
+kubectl create -n hello-replicas-tutorial -f hello-shared-pvc.yaml
+kubectl get pvc hello-shared-data -n hello-replicas-tutorial
+```
+
+`Pending` may be expected until a Pod is created if the class uses
+`WaitForFirstConsumer`. Do not wait for binding before creating the
+Deployment.
+
+### Create shared-storage replicas
+
+Create `hello-shared-deployment.yaml`. Both Pods mount the **same**
+`hello-shared-data` claim at `/data`. A copy is available in
+[the lesson source directory](../src/07%20-%20Deployments%20and%20Services/hello-shared-deployment.yaml).
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-shared-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hello-shared-api
+  template:
+    metadata:
+      labels:
+        app: hello-shared-api
+    spec:
+      containers:
+        - name: hello-api
+          image: lesson.local/hello-api:0.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8000
+            periodSeconds: 5
+          volumeMounts:
+            - name: hello-data
+              mountPath: /data
+      volumes:
+        - name: hello-data
+          persistentVolumeClaim:
+            claimName: hello-shared-data
+```
+
+As before, use your cluster-reachable registry image and add an
+`imagePullSecrets` entry under `template.spec` if required. The PVC and
+Deployment must be in the same namespace. The original `hello-api` Service
+does not select these Pods because their label is different.
+
+Create `hello-shared-service.yaml` for the new Pods. A copy is available in
+[the lesson source directory](../src/07%20-%20Deployments%20and%20Services/hello-shared-service.yaml).
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-shared-api
+spec:
+  type: ClusterIP
+  selector:
+    app: hello-shared-api
+  ports:
+    - port: 80
+      targetPort: 8000
+      protocol: TCP
+```
+
+Create the Deployment and Service and inspect them:
+
+```bash
+kubectl create -n hello-replicas-tutorial -f hello-shared-deployment.yaml
+kubectl create -n hello-replicas-tutorial -f hello-shared-service.yaml
+kubectl rollout status -n hello-replicas-tutorial \
+  deployment/hello-shared-api --timeout=120s
+kubectl get pvc hello-shared-data -n hello-replicas-tutorial
+kubectl get pods -n hello-replicas-tutorial -l app=hello-shared-api -o wide
+kubectl get endpointslice -n hello-replicas-tutorial \
+  -l kubernetes.io/service-name=hello-shared-api -o yaml
+```
+
+The PVC should be `Bound`, and there should be two ready Pods and two ready
+Service endpoints. They may run on the same node; the `NODE` column tells you.
+If the rollout fails, inspect the PVC and Pod events, for example:
+
+```bash
+kubectl describe pvc hello-shared-data -n hello-replicas-tutorial
+kubectl describe pod POD_NAME -n hello-replicas-tutorial
+```
+
+Replace `POD_NAME` with an actual shared-storage Pod name. Check provisioning,
+NFS connectivity and mount permissions, image access and readiness. A ready Pod
+does not prove the API can write: if a request returns an error, inspect its
+logs and NFS permissions.
+
+### Write through one Pod, read from the other
+
+Choose the two **shared-storage** Pod names from the output above, not the
+original `hello-api` Pods. Substitute their different actual names for
+`SHARED_POD_A` and `SHARED_POD_B` below. Forward each one directly in a
+separate terminal:
+
+```bash
+kubectl port-forward -n hello-replicas-tutorial \
+  --address 127.0.0.1 pod/SHARED_POD_A 18081:8000
+```
+
+```bash
+kubectl port-forward -n hello-replicas-tutorial \
+  --address 127.0.0.1 pod/SHARED_POD_B 18082:8000
+```
+
+Wait for both forwarding messages. If a local port is in use, choose another
+and adjust the commands. In a third terminal on the same machine, run these
+requests **one at a time**, waiting for each response:
+
+```bash
+curl http://127.0.0.1:18081/
+curl http://127.0.0.1:18082/
+curl -X POST \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Alex"}' \
+  http://127.0.0.1:18081/
+curl http://127.0.0.1:18082/
+```
+
+On a new, empty volume both initial GETs should return
+`{"message": "Hello, Unknown!"}`. After Pod A's successful POST, Pod B should
+return `{"message": "Hello, Alex!"}`, but it may not see the change
+immediately. For example, NFS client caching can affect when a newly created
+or updated file becomes visible to another node. The exact behaviour depends
+on the clients, server and mount configuration; a delay does not by itself
+identify the cause or guarantee when the update will appear.
+
+If Pod B still returns the old greeting, wait a little and repeat its GET:
+
+```bash
+curl http://127.0.0.1:18082/
+```
+
+If it continues to return the old value or errors, check that the POST
+succeeded, that the port-forwards target the intended Pods, and that both
+Pods mount the same PVC. Inspect the Pod events, logs and NFS configuration
+with your storage administrator rather than assuming it will eventually
+update. Unlike the earlier `emptyDir` test, both Pods should be reading the
+same file.
+
+This delay illustrates another limitation alongside concurrent writes: shared
+NFS files do not automatically provide immediate, coordinated application
+state. For applications that require reliable concurrent updates or
+read-after-write guarantees, a properly configured database is generally a
+better fit. Its consistency, availability and backup behaviour still depend
+on its design and configuration.
+
+You can also request the shared Service from inside the cluster:
+
+```bash
+kubectl exec -n hello-replicas-tutorial deployment/hello-shared-api -- \
+  python -c "from urllib.request import urlopen; print(urlopen('http://hello-shared-api/').read().decode())"
+```
+
+Once both Pods see the update, it should return the same greeting. This checks
+the Service path but does not identify which Pod answered; the direct requests
+establish that both can access the saved name.
+
+### Replace a shared-storage Pod
+
+Stop both port-forwards, then replace only Pod A, using its actual name:
+
+```bash
+kubectl delete pod SHARED_POD_A -n hello-replicas-tutorial
+kubectl get pods -n hello-replicas-tutorial -l app=hello-shared-api -o wide
+```
+
+Wait until two shared-storage Pods are ready, repeating the `get pods`
+command as needed. The replacement has a new name. Forward **that replacement**
+by substituting its name for `SHARED_NEW_POD`:
+
+```bash
+kubectl port-forward -n hello-replicas-tutorial \
+  --address 127.0.0.1 pod/SHARED_NEW_POD 18081:8000
+```
+
+Once it is forwarding, run this from another terminal on the same machine:
+
+```bash
+curl http://127.0.0.1:18081/
+```
+
+The response should be `{"message": "Hello, Alex!"}`, though visibility may
+again be delayed. The new Pod mounted the same PVC; the name was not stored
+in the deleted Pod's `emptyDir`. Stop the port-forward when done.
+
+This demonstrates sharing and Pod replacement, **not node-failure
+resilience**: the Pods or replacement may have run on the same node. A
+replacement can use the NFS volume on another eligible node only if that
+node can mount it. If the NFS server or network fails, both replicas can lose
+access. NFS is not automatically replicated or a backup; use suitable
+backups and tested restores.
+
+### Clean up the shared exercise
+
+To remove its Service and Deployment while keeping the PVC and data:
+
+```bash
+kubectl delete -n hello-replicas-tutorial -f hello-shared-service.yaml
+kubectl delete -n hello-replicas-tutorial -f hello-shared-deployment.yaml
+```
+
+Keep the PVC and namespace to retain the claim. Before deleting it, inspect
+the bound PV and its reclaim policy:
+
+```bash
+kubectl describe pvc hello-shared-data -n hello-replicas-tutorial
+kubectl describe pv PV_NAME
+```
+
+Replace `PV_NAME` with the claim's volume name. Deleting a PVC may permanently
+delete its backing data; the PV's reclaim policy and provisioner's
+configuration determine what happens. Only if you no longer need the data and
+understand that behaviour:
+
+```bash
+kubectl delete -n hello-replicas-tutorial -f hello-shared-pvc.yaml
+```
+
+With `Retain`, the PV and data require separate administrative handling;
+recreating a PVC does not automatically reconnect it. Do not delete the
+namespace while it contains a claim or other resources you want to keep.
 
 ## Cleaning up
 
-Stop any remaining port-forward with `Ctrl+C`, then remove the Service and
-Deployment:
+If you created the original `emptyDir` Service and Deployment and have not
+already removed them, stop any remaining port-forward with `Ctrl+C`, then
+remove them:
 
 ```bash
 kubectl delete -n hello-replicas-tutorial -f hello-service.yaml
 kubectl delete -n hello-replicas-tutorial -f hello-deployment.yaml
 ```
 
-Deleting the Deployment also removes its managed Pods and their `emptyDir`
+Deleting that Deployment also removes its managed Pods and their `emptyDir`
 data. If you created the namespace solely for this lesson and do not need
-anything in it, you can remove it:
+anything in it, including the optional shared PVC, you can remove it:
 
 ```bash
 kubectl delete namespace hello-replicas-tutorial
@@ -338,7 +640,8 @@ this unauthenticated API.
 - A Deployment maintains a desired number of Pods through a ReplicaSet.
 - A Service selects ready Pods and provides a stable in-cluster address.
 - Pod replacement does not automatically preserve `emptyDir` data.
-- Multiple replicas need an appropriate shared-state design.
+- An NFS `ReadWriteMany` claim can share data between Pods, but shared access
+  alone does not make concurrent writes safe or provide backups.
 
 ## Homework
 
