@@ -492,9 +492,10 @@ or their backing storage.
 
 ## Looking ahead
 
-Next we will use a Deployment and a Service to explore Pod replacement and
-replicas. Multiple replicas need a suitable shared-state design; reusing this
-single node-local volume does not by itself provide one.
+In [lesson 07](./07%20-%20Deployments%20and%20Services.md), we use a
+Deployment and a Service to explore Pod replacement and replicas. Multiple
+replicas need a suitable shared-state design; reusing this single node-local
+volume does not by itself provide one.
 
 ## Summary
 
